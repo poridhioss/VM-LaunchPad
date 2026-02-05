@@ -6,14 +6,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 func TestJobQueue_Submit(t *testing.T) {
 	queue := NewJobQueue(10)
 
-	job, _ := NewJob(uuid.New(), JobTypeLaunch, LaunchPayload{
+	job, _ := NewJob(JobTypeLaunch, LaunchPayload{
 		Name:         "test",
 		InstanceType: "t2.micro",
 	})
@@ -40,14 +38,14 @@ func TestJobQueue_TrySubmit_Full(t *testing.T) {
 
 	// Fill the queue
 	for i := 0; i < 2; i++ {
-		job, _ := NewJob(uuid.New(), JobTypeLaunch, LaunchPayload{})
+		job, _ := NewJob(JobTypeLaunch, LaunchPayload{})
 		if !queue.TrySubmit(job) {
 			t.Fatalf("Failed to submit job %d", i)
 		}
 	}
 
 	// Next submit should fail (queue full)
-	job, _ := NewJob(uuid.New(), JobTypeLaunch, LaunchPayload{})
+	job, _ := NewJob(JobTypeLaunch, LaunchPayload{})
 	if queue.TrySubmit(job) {
 		t.Error("Expected TrySubmit to fail when queue is full")
 	}
@@ -71,7 +69,7 @@ func TestJobQueue_Processor(t *testing.T) {
 
 	// Submit jobs
 	for i := 0; i < 5; i++ {
-		job, _ := NewJob(uuid.New(), JobTypeLaunch, LaunchPayload{})
+		job, _ := NewJob(JobTypeLaunch, LaunchPayload{})
 		queue.Submit(job)
 	}
 
@@ -108,7 +106,7 @@ func TestJobQueue_ProcessorShutdown(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 
 	// Submit a job
-	job, _ := NewJob(uuid.New(), JobTypeLaunch, LaunchPayload{})
+	job, _ := NewJob(JobTypeLaunch, LaunchPayload{})
 	queue.Submit(job)
 
 	// Cancel context (shutdown signal)
@@ -146,7 +144,7 @@ func TestJobQueue_ConcurrentSubmit(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			job, _ := NewJob(uuid.New(), JobTypeLaunch, LaunchPayload{})
+			job, _ := NewJob(JobTypeLaunch, LaunchPayload{})
 			queue.Submit(job)
 		}()
 	}
@@ -174,7 +172,7 @@ func TestJobQueue_JobLifecycle(t *testing.T) {
 		return nil
 	})
 
-	job, _ := NewJob(uuid.New(), JobTypeLaunch, LaunchPayload{
+	job, _ := NewJob(JobTypeLaunch, LaunchPayload{
 		Name:         "test",
 		InstanceType: "t2.micro",
 	})

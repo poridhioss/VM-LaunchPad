@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
-	"github.com/minha/ec2-idp/internal/api/middleware"
 	"github.com/minha/ec2-idp/internal/api/response"
 	"github.com/minha/ec2-idp/internal/models"
 	"github.com/minha/ec2-idp/internal/worker"
@@ -35,12 +34,6 @@ type JobResponse struct {
 // Launch handles POST /api/v1/instances
 // Returns immediately with a job ID
 func (h *JobHandler) Launch(w http.ResponseWriter, r *http.Request) {
-	user := middleware.GetUser(r.Context())
-	if user == nil {
-		response.Unauthorized(w)
-		return
-	}
-
 	var req LaunchRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		response.BadRequest(w, "Invalid JSON body")
@@ -60,7 +53,7 @@ func (h *JobHandler) Launch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, err := worker.CreateLaunchJob(user.ID, req.Name, req.InstanceType)
+	job, err := worker.CreateLaunchJob(req.Name, req.InstanceType)
 	if err != nil {
 		response.InternalError(w)
 		return
@@ -79,19 +72,13 @@ func (h *JobHandler) Launch(w http.ResponseWriter, r *http.Request) {
 
 // Start handles PUT /api/v1/instances/{id}/start
 func (h *JobHandler) Start(w http.ResponseWriter, r *http.Request) {
-	user := middleware.GetUser(r.Context())
-	if user == nil {
-		response.Unauthorized(w)
-		return
-	}
-
 	instanceID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		response.BadRequest(w, "Invalid instance ID")
 		return
 	}
 
-	job, err := worker.CreateStartJob(user.ID, instanceID)
+	job, err := worker.CreateStartJob(instanceID)
 	if err != nil {
 		response.InternalError(w)
 		return
@@ -110,19 +97,13 @@ func (h *JobHandler) Start(w http.ResponseWriter, r *http.Request) {
 
 // Stop handles PUT /api/v1/instances/{id}/stop
 func (h *JobHandler) Stop(w http.ResponseWriter, r *http.Request) {
-	user := middleware.GetUser(r.Context())
-	if user == nil {
-		response.Unauthorized(w)
-		return
-	}
-
 	instanceID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		response.BadRequest(w, "Invalid instance ID")
 		return
 	}
 
-	job, err := worker.CreateStopJob(user.ID, instanceID)
+	job, err := worker.CreateStopJob(instanceID)
 	if err != nil {
 		response.InternalError(w)
 		return
@@ -141,19 +122,13 @@ func (h *JobHandler) Stop(w http.ResponseWriter, r *http.Request) {
 
 // Terminate handles DELETE /api/v1/instances/{id}
 func (h *JobHandler) Terminate(w http.ResponseWriter, r *http.Request) {
-	user := middleware.GetUser(r.Context())
-	if user == nil {
-		response.Unauthorized(w)
-		return
-	}
-
 	instanceID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		response.BadRequest(w, "Invalid instance ID")
 		return
 	}
 
-	job, err := worker.CreateTerminateJob(user.ID, instanceID)
+	job, err := worker.CreateTerminateJob(instanceID)
 	if err != nil {
 		response.InternalError(w)
 		return
@@ -172,12 +147,6 @@ func (h *JobHandler) Terminate(w http.ResponseWriter, r *http.Request) {
 
 // GetJob handles GET /api/v1/jobs/{id}
 func (h *JobHandler) GetJob(w http.ResponseWriter, r *http.Request) {
-	user := middleware.GetUser(r.Context())
-	if user == nil {
-		response.Unauthorized(w)
-		return
-	}
-
 	jobID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		response.BadRequest(w, "Invalid job ID")
@@ -186,11 +155,6 @@ func (h *JobHandler) GetJob(w http.ResponseWriter, r *http.Request) {
 
 	job, ok := h.queue.GetJob(jobID)
 	if !ok {
-		response.NotFound(w, "Job not found")
-		return
-	}
-
-	if job.UserID != user.ID {
 		response.NotFound(w, "Job not found")
 		return
 	}

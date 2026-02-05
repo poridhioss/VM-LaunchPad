@@ -6,8 +6,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 // TestPool_MultipleWorkers tests that multiple workers process jobs concurrently.
@@ -46,7 +44,7 @@ func TestPool_MultipleWorkers(t *testing.T) {
 
 	// Submit 8 jobs
 	for i := 0; i < 8; i++ {
-		job, _ := NewJob(uuid.New(), JobTypeLaunch, LaunchPayload{
+		job, _ := NewJob(JobTypeLaunch, LaunchPayload{
 			Name:         "test",
 			InstanceType: "t2.micro",
 		})
@@ -96,7 +94,7 @@ func TestPool_GracefulShutdown(t *testing.T) {
 
 	// Submit jobs
 	for i := 0; i < 4; i++ {
-		job, _ := NewJob(uuid.New(), JobTypeLaunch, LaunchPayload{})
+		job, _ := NewJob(JobTypeLaunch, LaunchPayload{})
 		queue.Submit(job)
 	}
 
@@ -157,7 +155,7 @@ func TestPool_ShutdownTimeout(t *testing.T) {
 	pool.Start(ctx)
 
 	// Submit a job
-	job, _ := NewJob(uuid.New(), JobTypeLaunch, LaunchPayload{})
+	job, _ := NewJob(JobTypeLaunch, LaunchPayload{})
 	queue.Submit(job)
 
 	// Give worker time to start processing
@@ -204,7 +202,7 @@ func TestPool_ConcurrentJobSubmission(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 5; j++ {
-				job, _ := NewJob(uuid.New(), JobTypeLaunch, LaunchPayload{})
+				job, _ := NewJob(JobTypeLaunch, LaunchPayload{})
 				queue.Submit(job)
 			}
 		}()
@@ -234,7 +232,7 @@ func TestPool_QueueLength(t *testing.T) {
 
 	// Submit jobs before starting pool
 	for i := 0; i < 5; i++ {
-		job, _ := NewJob(uuid.New(), JobTypeLaunch, LaunchPayload{})
+		job, _ := NewJob(JobTypeLaunch, LaunchPayload{})
 		queue.Submit(job)
 	}
 

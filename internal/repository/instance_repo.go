@@ -22,8 +22,8 @@ func NewInstanceRepository(pool *pgxpool.Pool) InstanceRepository {
 
 func (r *instanceRepository) Create(ctx context.Context, instance *models.Instance) error {
 	query := `
-		INSERT INTO instances (id, user_id, aws_instance_id, instance_type, name, status, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
+		INSERT INTO instances (id, aws_instance_id, instance_type, name, status, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
 		RETURNING created_at, updated_at`
 
 	if instance.ID == uuid.Nil {
@@ -35,7 +35,6 @@ func (r *instanceRepository) Create(ctx context.Context, instance *models.Instan
 
 	return r.pool.QueryRow(ctx, query,
 		instance.ID,
-		instance.UserID,
 		instance.AWSInstanceID,
 		instance.InstanceType,
 		instance.Name,
@@ -45,14 +44,13 @@ func (r *instanceRepository) Create(ctx context.Context, instance *models.Instan
 
 func (r *instanceRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Instance, error) {
 	query := `
-		SELECT id, user_id, aws_instance_id, instance_type, name, status, created_at, updated_at
+		SELECT id, aws_instance_id, instance_type, name, status, created_at, updated_at
 		FROM instances
 		WHERE id = $1`
 
 	instance := &models.Instance{}
 	err := r.pool.QueryRow(ctx, query, id).Scan(
 		&instance.ID,
-		&instance.UserID,
 		&instance.AWSInstanceID,
 		&instance.InstanceType,
 		&instance.Name,
@@ -69,14 +67,14 @@ func (r *instanceRepository) GetByID(ctx context.Context, id uuid.UUID) (*models
 	return instance, nil
 }
 
-func (r *instanceRepository) List(ctx context.Context, userID uuid.UUID) ([]*models.Instance, error) {
+func (r *instanceRepository) ListAll(ctx context.Context) ([]*models.Instance, error) {
 	query := `
-		SELECT id, user_id, aws_instance_id, instance_type, name, status, created_at, updated_at
+		SELECT id, aws_instance_id, instance_type, name, status, created_at, updated_at
 		FROM instances
-		WHERE user_id = $1 AND status != $2
+		WHERE status != $1
 		ORDER BY created_at DESC`
 
-	rows, err := r.pool.Query(ctx, query, userID, models.StatusTerminated)
+	rows, err := r.pool.Query(ctx, query, models.StatusTerminated)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +85,6 @@ func (r *instanceRepository) List(ctx context.Context, userID uuid.UUID) ([]*mod
 		instance := &models.Instance{}
 		err := rows.Scan(
 			&instance.ID,
-			&instance.UserID,
 			&instance.AWSInstanceID,
 			&instance.InstanceType,
 			&instance.Name,
@@ -137,17 +134,6 @@ func (r *instanceRepository) Delete(ctx context.Context, id uuid.UUID) error {
 		return ErrInstanceNotFound
 	}
 	return nil
-}
-
-func (r *instanceRepository) CountByUser(ctx context.Context, userID uuid.UUID) (int, error) {
-	query := `
-		SELECT COUNT(*)
-		FROM instances
-		WHERE user_id = $1 AND status NOT IN ($2, $3)`
-
-	var count int
-	err := r.pool.QueryRow(ctx, query, userID, models.StatusTerminated, models.StatusPending).Scan(&count)
-	return count, err
 }
 
 func (r *instanceRepository) UpdateStatus(ctx context.Context, id uuid.UUID, status models.InstanceStatus) error {

@@ -30,7 +30,6 @@ const (
 // Job represents an async EC2 operation to be processed
 type Job struct {
 	ID         uuid.UUID       `json:"id"`
-	UserID     uuid.UUID       `json:"user_id"`
 	Type       JobType         `json:"type"`
 	Status     JobStatus       `json:"status"`
 	Payload    json.RawMessage `json:"payload"`
@@ -60,7 +59,7 @@ type LaunchResult struct {
 }
 
 // NewJob creates a new job with the given parameters
-func NewJob(userID uuid.UUID, jobType JobType, payload interface{}) (*Job, error) {
+func NewJob(jobType JobType, payload interface{}) (*Job, error) {
 	payloadBytes, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
@@ -69,7 +68,6 @@ func NewJob(userID uuid.UUID, jobType JobType, payload interface{}) (*Job, error
 	now := time.Now()
 	return &Job{
 		ID:        uuid.New(),
-		UserID:    userID,
 		Type:      jobType,
 		Status:    JobStatusPending,
 		Payload:   payloadBytes,

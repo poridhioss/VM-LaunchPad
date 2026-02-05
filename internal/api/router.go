@@ -6,30 +6,23 @@ import (
 	"time"
 
 	"github.com/minha/ec2-idp/internal/api/handlers"
-	"github.com/minha/ec2-idp/internal/api/middleware"
 	"github.com/minha/ec2-idp/internal/repository"
 	"github.com/minha/ec2-idp/internal/worker"
 )
 
 type Router struct {
 	mux          *http.ServeMux
-	userRepo     repository.UserRepository
 	instanceRepo repository.InstanceRepository
-	rateLimiter  *middleware.RateLimiter
 	jobQueue     *worker.JobQueue
 }
 
 func NewRouter(
-	userRepo repository.UserRepository,
 	instanceRepo repository.InstanceRepository,
-	rateLimiter *middleware.RateLimiter,
 	jobQueue *worker.JobQueue,
 ) *Router {
 	r := &Router{
 		mux:          http.NewServeMux(),
-		userRepo:     userRepo,
 		instanceRepo: instanceRepo,
-		rateLimiter:  rateLimiter,
 		jobQueue:     jobQueue,
 	}
 	r.setupRoutes()
@@ -42,30 +35,22 @@ func (r *Router) setupRoutes() {
 	instanceHandler := handlers.NewInstanceHandler(r.instanceRepo)
 	jobHandler := handlers.NewJobHandler(r.jobQueue)
 
-	// Middleware chain: auth -> rateLimit -> handler
-	auth := middleware.Auth(r.userRepo)
-	rateLimit := r.rateLimiter.Middleware
-
-	protected := func(h http.Handler) http.Handler {
-		return auth(rateLimit(h))
-	}
-
-	// Public routes
+	// Public routes - no authentication required
 	r.mux.HandleFunc("GET /health", healthHandler.Health)
 
 	// Instance routes
 	// GET operations are sync (fast reads from DB)
-	r.mux.Handle("GET /api/v1/instances", protected(http.HandlerFunc(instanceHandler.List)))
-	r.mux.Handle("GET /api/v1/instances/{id}", protected(http.HandlerFunc(instanceHandler.Get)))
+	r.mux.HandleFunc("GET /api/v1/instances", instanceHandler.List)
+	r.mux.HandleFunc("GET /api/v1/instances/{id}", instanceHandler.Get)
 
 	// Mutation operations are async (return job ID immediately)
-	r.mux.Handle("POST /api/v1/instances", protected(http.HandlerFunc(jobHandler.Launch)))
-	r.mux.Handle("PUT /api/v1/instances/{id}/start", protected(http.HandlerFunc(jobHandler.Start)))
-	r.mux.Handle("PUT /api/v1/instances/{id}/stop", protected(http.HandlerFunc(jobHandler.Stop)))
-	r.mux.Handle("DELETE /api/v1/instances/{id}", protected(http.HandlerFunc(jobHandler.Terminate)))
+	r.mux.HandleFunc("POST /api/v1/instances", jobHandler.Launch)
+	r.mux.HandleFunc("PUT /api/v1/instances/{id}/start", jobHandler.Start)
+	r.mux.HandleFunc("PUT /api/v1/instances/{id}/stop", jobHandler.Stop)
+	r.mux.HandleFunc("DELETE /api/v1/instances/{id}", jobHandler.Terminate)
 
 	// Job status endpoint
-	r.mux.Handle("GET /api/v1/jobs/{id}", protected(http.HandlerFunc(jobHandler.GetJob)))
+	r.mux.HandleFunc("GET /api/v1/jobs/{id}", jobHandler.GetJob)
 }
 
 func (r *Router) Handler() http.Handler {

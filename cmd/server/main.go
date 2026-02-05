@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/minha/ec2-idp/internal/api"
-	"github.com/minha/ec2-idp/internal/api/middleware"
 	"github.com/minha/ec2-idp/internal/config"
 	"github.com/minha/ec2-idp/internal/db"
 	"github.com/minha/ec2-idp/internal/repository"
@@ -19,7 +18,7 @@ import (
 )
 
 func main() {
-	log.Println("Starting EC2 IDP Server...")
+	log.Println("Starting EC2 Management Server...")
 
 	// Load configuration
 	cfg, err := config.Load()
@@ -45,12 +44,10 @@ func main() {
 	}
 	log.Println("Database health check passed")
 
-	// Initialize repositories
-	userRepo := repository.NewUserRepository(database.Pool)
+	// Initialize repository
 	instanceRepo := repository.NewInstanceRepository(database.Pool)
 
 	// Initialize EC2 client
-	// Use real AWS client if credentials are configured, otherwise use mock
 	var ec2Client service.EC2Client
 	if cfg.AWS.AccessKeyID != "" && cfg.AWS.SecretAccessKey != "" {
 		awsClient, err := service.NewAWSEC2Client(&cfg.AWS)
@@ -64,27 +61,20 @@ func main() {
 		log.Println("Using mock EC2 client (set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY for real AWS)")
 	}
 
-	// Initialize rate limiter (uses Mutex for thread-safe access)
-	rateLimiter := middleware.NewRateLimiter(cfg.RateLimit.Requests, cfg.RateLimit.Window)
-	stopCleanup := rateLimiter.StartCleanup(5 * time.Minute)
-	defer stopCleanup()
-	log.Printf("Rate limiter initialized: %d requests per %v", cfg.RateLimit.Requests, cfg.RateLimit.Window)
-
-	// Initialize job queue and worker pool (uses Channels + WaitGroup)
+	// Initialize job queue and worker pool
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 
 	jobQueue := worker.NewJobQueue(cfg.Worker.QueueSize)
-	processor := worker.NewProcessor(instanceRepo, userRepo, ec2Client)
+	processor := worker.NewProcessor(instanceRepo, ec2Client)
 
 	// Create and start worker pool
-	// Multiple workers process jobs concurrently from the same queue
 	workerPool := worker.NewPool(cfg.Worker.PoolSize, jobQueue, processor.Process)
 	workerPool.Start(workerCtx)
 	log.Printf("Worker pool initialized: %d workers, queue capacity=%d",
 		cfg.Worker.PoolSize, cfg.Worker.QueueSize)
 
 	// Initialize router
-	router := api.NewRouter(userRepo, instanceRepo, rateLimiter, jobQueue)
+	router := api.NewRouter(instanceRepo, jobQueue)
 
 	// Create HTTP server
 	server := &http.Server{
@@ -115,7 +105,7 @@ func main() {
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer shutdownCancel()
 
-	// 1. Shutdown HTTP server (stop accepting new requests)
+	// 1. Shutdown HTTP server
 	log.Println("Shutting down HTTP server...")
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		log.Printf("HTTP server shutdown error: %v", err)

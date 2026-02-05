@@ -17,7 +17,6 @@ const (
 
 type Instance struct {
 	ID            uuid.UUID      `json:"id" db:"id"`
-	UserID        uuid.UUID      `json:"user_id" db:"user_id"`
 	AWSInstanceID string         `json:"aws_instance_id" db:"aws_instance_id"`
 	InstanceType  string         `json:"instance_type" db:"instance_type"`
 	Name          string         `json:"name" db:"name"`
@@ -29,11 +28,6 @@ type Instance struct {
 type CreateInstanceRequest struct {
 	Name         string `json:"name" validate:"required,min=1,max=100"`
 	InstanceType string `json:"instance_type" validate:"required"`
-}
-
-type UpdateInstanceRequest struct {
-	AWSInstanceID string         `json:"aws_instance_id,omitempty"`
-	Status        InstanceStatus `json:"status,omitempty"`
 }
 
 // AllowedInstanceTypes defines the valid instance types

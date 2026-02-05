@@ -15,22 +15,17 @@ import (
 // It bridges the job queue with the instance service.
 type Processor struct {
 	instanceRepo repository.InstanceRepository
-	userRepo     repository.UserRepository
 	ec2Client    service.EC2Client
-	limitGuard   *service.InstanceLimitGuard
 }
 
 // NewProcessor creates a new job processor.
 func NewProcessor(
 	instanceRepo repository.InstanceRepository,
-	userRepo repository.UserRepository,
 	ec2Client service.EC2Client,
 ) *Processor {
 	return &Processor{
 		instanceRepo: instanceRepo,
-		userRepo:     userRepo,
 		ec2Client:    ec2Client,
-		limitGuard:   service.NewInstanceLimitGuard(),
 	}
 }
 
@@ -62,51 +57,22 @@ func (p *Processor) processLaunch(ctx context.Context, job *Job) error {
 		return errors.New("invalid instance type")
 	}
 
-	var instance *models.Instance
-	var awsInstanceID string
-
-	// Use limit guard to prevent race condition on instance count check
-	// This ensures only one launch job per user runs at a time
-	err = p.limitGuard.WithLock(job.UserID, func() error {
-		// Get user to check limits (inside lock)
-		user, err := p.userRepo.GetByID(ctx, job.UserID)
-		if err != nil {
-			return fmt.Errorf("user not found: %w", err)
-		}
-
-		// Check instance limit (inside lock)
-		count, err := p.instanceRepo.CountByUser(ctx, job.UserID)
-		if err != nil {
-			return fmt.Errorf("failed to count instances: %w", err)
-		}
-		if count >= user.MaxInstances {
-			return service.ErrInstanceLimitExceeded
-		}
-
-		// Launch via EC2 (mock or real)
-		awsInstanceID, err = p.ec2Client.LaunchInstance(ctx, payload.InstanceType, payload.Name)
-		if err != nil {
-			return fmt.Errorf("EC2 launch failed: %w", err)
-		}
-
-		// Create instance record (inside lock to prevent count race)
-		instance = &models.Instance{
-			UserID:        job.UserID,
-			AWSInstanceID: awsInstanceID,
-			InstanceType:  payload.InstanceType,
-			Name:          payload.Name,
-			Status:        models.StatusRunning,
-		}
-
-		if err := p.instanceRepo.Create(ctx, instance); err != nil {
-			return fmt.Errorf("failed to save instance: %w", err)
-		}
-
-		return nil
-	})
-
+	// Launch via EC2 (mock or real)
+	awsInstanceID, err := p.ec2Client.LaunchInstance(ctx, payload.InstanceType, payload.Name)
 	if err != nil {
-		return err
+		return fmt.Errorf("EC2 launch failed: %w", err)
+	}
+
+	// Create instance record
+	instance := &models.Instance{
+		AWSInstanceID: awsInstanceID,
+		InstanceType:  payload.InstanceType,
+		Name:          payload.Name,
+		Status:        models.StatusRunning,
+	}
+
+	if err := p.instanceRepo.Create(ctx, instance); err != nil {
+		return fmt.Errorf("failed to save instance: %w", err)
 	}
 
 	// Set job result
@@ -127,11 +93,6 @@ func (p *Processor) processStart(ctx context.Context, job *Job) error {
 	instance, err := p.instanceRepo.GetByID(ctx, payload.InstanceID)
 	if err != nil {
 		return fmt.Errorf("instance not found: %w", err)
-	}
-
-	// Verify ownership
-	if instance.UserID != job.UserID {
-		return errors.New("instance not found")
 	}
 
 	if instance.Status != models.StatusStopped {
@@ -165,11 +126,6 @@ func (p *Processor) processStop(ctx context.Context, job *Job) error {
 		return fmt.Errorf("instance not found: %w", err)
 	}
 
-	// Verify ownership
-	if instance.UserID != job.UserID {
-		return errors.New("instance not found")
-	}
-
 	if instance.Status != models.StatusRunning {
 		return errors.New("instance must be running to stop")
 	}
@@ -201,11 +157,6 @@ func (p *Processor) processTerminate(ctx context.Context, job *Job) error {
 		return fmt.Errorf("instance not found: %w", err)
 	}
 
-	// Verify ownership
-	if instance.UserID != job.UserID {
-		return errors.New("instance not found")
-	}
-
 	if instance.Status == models.StatusTerminated {
 		return errors.New("instance already terminated")
 	}
@@ -227,24 +178,24 @@ func (p *Processor) processTerminate(ctx context.Context, job *Job) error {
 }
 
 // CreateLaunchJob creates a job for launching a new instance.
-func CreateLaunchJob(userID uuid.UUID, name, instanceType string) (*Job, error) {
-	return NewJob(userID, JobTypeLaunch, LaunchPayload{
+func CreateLaunchJob(name, instanceType string) (*Job, error) {
+	return NewJob(JobTypeLaunch, LaunchPayload{
 		Name:         name,
 		InstanceType: instanceType,
 	})
 }
 
 // CreateStartJob creates a job for starting an instance.
-func CreateStartJob(userID, instanceID uuid.UUID) (*Job, error) {
-	return NewJob(userID, JobTypeStart, InstancePayload{InstanceID: instanceID})
+func CreateStartJob(instanceID uuid.UUID) (*Job, error) {
+	return NewJob(JobTypeStart, InstancePayload{InstanceID: instanceID})
 }
 
 // CreateStopJob creates a job for stopping an instance.
-func CreateStopJob(userID, instanceID uuid.UUID) (*Job, error) {
-	return NewJob(userID, JobTypeStop, InstancePayload{InstanceID: instanceID})
+func CreateStopJob(instanceID uuid.UUID) (*Job, error) {
+	return NewJob(JobTypeStop, InstancePayload{InstanceID: instanceID})
 }
 
 // CreateTerminateJob creates a job for terminating an instance.
-func CreateTerminateJob(userID, instanceID uuid.UUID) (*Job, error) {
-	return NewJob(userID, JobTypeTerminate, InstancePayload{InstanceID: instanceID})
+func CreateTerminateJob(instanceID uuid.UUID) (*Job, error) {
+	return NewJob(JobTypeTerminate, InstancePayload{InstanceID: instanceID})
 }
